@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>NEO-VERIDIA 5.0 — Cyberpunk 3D</title>
+  <style>
+    :root {
+      --cyan: #00f3ff;
+      --pink: #ff2a85;
+      --amber: #ffb800;
+      --green: #00ff9d;
+      --panel: rgba(8, 12, 24, 0.78);
+      --border: rgba(0, 243, 255, 0.35);
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: #050711; color: #e8f7ff;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    #stage {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at center, #0e1630 0%, #04060d 75%);
+    }
+    #game-frame {
+      position: relative; width: 100vw; height: 100vh;
+      max-width: 177.78vh; max-height: 56.25vw;
+      background: #060914; overflow: hidden;
+      box-shadow: 0 0 60px rgba(0, 243, 255, 0.14);
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    /* Aviso vertical en móviles */
+    #rotate-hint {
+      display: none; position: fixed; inset: 0; z-index: 90;
+      background: rgba(5, 7, 17, 0.96); align-items: center; justify-content: center;
+      text-align: center; padding: 24px; flex-direction: column; gap: 12px;
+    }
+    @media (orientation: portrait) and (max-width: 900px) {
+      #rotate-hint { display: flex; }
+    }
+
+    /* HUD panorámico */
+    .hud { position: absolute; inset: 0; pointer-events: none; z-index: 10; }
+    .panel {
+      background: var(--panel); border: 1px solid var(--border);
+      backdrop-filter: blur(8px); border-radius: 10px;
+    }
+    #top-left {
+      position: absolute; top: 12px; left: 12px; padding: 10px 14px;
+      display: flex; flex-direction: column; gap: 6px; min-width: 220px;
+    }
+    .bar { height: 7px; background: rgba(255,255,255,0.12); border-radius: 4px; overflow: hidden; }
+    .bar > i { display: block; height: 100%; transition: width 0.12s; }
+    #hp-bar { background: linear-gradient(90deg, #ff2a85, #ff7aa2); width: 100%; }
+    #sh-bar { background: linear-gradient(90deg, #00f3ff, #63a4ff); width: 100%; }
+    .stats-row { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; letter-spacing: 0.4px; }
+
+    #top-right {
+      position: absolute; top: 12px; right: 12px; display: flex; gap: 10px; align-items: flex-start;
+    }
+    #radar { width: 126px; height: 126px; border-radius: 50%; border: 2px solid var(--cyan); background: rgba(4, 10, 22, 0.85); }
+    .top-btns { display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+    .chip-btn {
+      background: var(--panel); color: var(--cyan); border: 1px solid var(--border);
+      border-radius: 8px; padding: 6px 10px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+
+    #weapons {
+      position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; gap: 8px; padding: 6px 10px; pointer-events: auto;
+    }
+    .w-slot {
+      padding: 6px 10px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.18);
+      font-size: 11px; font-weight: 700; opacity: 0.65; cursor: pointer;
+    }
+    .w-slot.active { opacity: 1; border-color: var(--cyan); box-shadow: 0 0 12px rgba(0,243,255,0.35); color: var(--cyan); }
+
+    #crosshair {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      width: 22px; height: 22px; border: 1.5px solid rgba(0,243,255,0.85); border-radius: 50%;
+      transition: transform 0.12s, border-color 0.12s;
+    }
+    #crosshair.ads { transform: translate(-50%, -50%) scale(0.55); border-color: var(--amber); }
+    #hitmarker {
+      position: absolute; top: 50%; left: 50%; width: 28px; height: 28px;
+      transform: translate(-50%, -50%) rotate(45deg); opacity: 0; pointer-events: none;
+      border-top: 2px solid var(--pink); border-right: 2px solid var(--pink); transition: opacity 0.15s;
+    }
+    #prompt {
+      position: absolute; bottom: 72px; left: 50%; transform: translateX(-50%);
+      padding: 6px 14px; font-size: 12px; font-weight: 700; color: var(--green); display: none;
+    }
+    #toast {
+      position: absolute; top: 76px; left: 50%; transform: translateX(-50%);
+      padding: 6px 14px; font-size: 12px; color: var(--amber); display: none;
+    }
+
+    /* Controles táctiles */
+    #joy-zone {
+      position: absolute; left: 22px; bottom: 22px; width: 124px; height: 124px;
+      border-radius: 50%; background: rgba(0,243,255,0.08); border: 1px solid rgba(0,243,255,0.35);
+      pointer-events: auto;
+    }
+    #joy-knob {
+      position: absolute; left: 37px; top: 37px; width: 50px; height: 50px;
+      border-radius: 50%; background: rgba(0,243,255,0.55); box-shadow: 0 0 14px var(--cyan);
+    }
+    #touch-right {
+      position: absolute; right: 18px; bottom: 18px; display: grid;
+      grid-template-columns: repeat(3, 62px); gap: 8px; pointer-events: auto;
+    }
+    .t-btn {
+      height: 50px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--panel); color: #fff; font-size: 10px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .t-btn.fire { background: rgba(255,42,133,0.35); border-color: var(--pink); }
+    .t-btn.active { background: rgba(0,243,255,0.35); border-color: var(--cyan); color: var(--cyan); }
+
+    /* Tienda y inicio */
+    .overlay {
+      position: absolute; inset: 0; z-index: 30; background: rgba(5, 8, 18, 0.9);
+      display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 14px; padding: 20px;
+    }
+    .overlay.hidden { display: none; }
+    .shop-grid { display: grid; grid-template-columns: repeat(2, minmax(220px, 1fr)); gap: 10px; max-width: 620px; width: 100%; }
+    .item-card {
+      padding: 12px; border-radius: 10px; border: 1px solid var(--border);
+      background: rgba(14,22,42,0.9); display: flex; flex-direction: column; gap: 6px;
+    }
+    .cta {
+      padding: 12px 26px; border-radius: 10px; border: none; cursor: pointer;
+      font-weight: 800; letter-spacing: 0.8px; color: #040711;
+      background: linear-gradient(90deg, var(--cyan), var(--green));
+    }
+    #error-box {
+      display: none; position: fixed; inset: 16px; z-index: 120;
+      background: #240714; border: 2px solid var(--pink); border-radius: 12px; padding: 20px;
+      color: #ffd6e7; font-family: monospace; white-space: pre-wrap; overflow: auto;
+    }
+  </style>
+</head>
+<body>
+  <div id="rotate-hint">
+    <h2>Gira tu dispositivo a horizontal</h2>
+    <p>NEO-VERIDIA 5.0 está optimizado en formato panorámico 16:9.</p>
+  </div>
+
+  <div id="stage">
+    <div id="game-frame">
+      <canvas id="canvas"></canvas>
+
+      <div class="hud">
+        <div id="top-left" class="panel">
+          <div class="stats-row"><span>SALUD</span><span id="hp-txt">100</span></div>
+          <div class="bar"><i id="hp-bar"></i></div>
+          <div class="stats-row"><span>ESCUDO</span><span id="sh-txt">100</span></div>
+          <div class="bar"><i id="sh-bar"></i></div>
+          <div class="stats-row" style="color:var(--amber)">
+            <span>₡ <b id="credits">250</b></span>
+            <span id="time-scale">1.0x</span>
+          </div>
+        </div>
+
+        <div id="top-right">
+          <canvas id="radar" width="126" height="126"></canvas>
+          <div class="top-btns">
+            <button class="chip-btn" id="btn-fs">16:9 FULL</button>
+            <button class="chip-btn" id="btn-sfx">SFX: ON</button>
+          </div>
+        </div>
+
+        <div id="crosshair"></div>
+        <div id="hitmarker"></div>
+        <div id="toast" class="panel"></div>
+        <div id="prompt" class="panel"></div>
+
+        <div id="weapons" class="panel">
+          <div class="w-slot active" data-w="0">[1] PLASMA</div>
+          <div class="w-slot" data-w="1">[2] ESCOPETA</div>
+          <div class="w-slot" data-w="2">[3] PULSOS</div>
+        </div>
+
+        <div id="joy-zone"><div id="joy-knob"></div></div>
+
+        <div id="touch-right">
+          <button class="t-btn" id="t-slow">SLOW [1]</button>
+          <button class="t-btn" id="t-hack">HACK [2]</button>
+          <button class="t-btn" id="t-use">USAR [E]</button>
+          <button class="t-btn" id="t-ads">APUNTAR</button>
+          <button class="t-btn" id="t-sprint">CORRER</button>
+          <button class="t-btn fire" id="t-fire">DISPARAR</button>
+          <button class="t-btn" style="grid-column: span 3;" id="t-jump">SALTAR / DOBLE SALTO</button>
+        </div>
+      </div>
+
+      <div id="start-overlay" class="overlay">
+        <h1 style="margin:0;color:var(--cyan);letter-spacing:2px;">NEO-VERIDIA 5.0</h1>
+        <p style="margin:0;opacity:0.85;text-align:center;max-width:520px;">
+          WASD / Joystick para mover · Arrastra para cámara · Clic der / F para apuntar · E para tiendas y autos · 1-3 armas · Implantes Sandevistan y Cyberdeck.
+        </p>
+        <button class="cta" id="btn-start">ENTRAR A LA CIUDAD</button>
+      </div>
+
+      <div id="shop-overlay" class="overlay hidden">
+        <h2 id="shop-title" style="margin:0;color:var(--green);">TERMINAL CYBER</h2>
+        <div class="shop-grid" id="shop-items"></div>
+        <button class="chip-btn" id="btn-close-shop" style="padding:10px 20px;">SALIR [ESC]</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="error-box"></div>
+
+  <script>
+    const errorBox = document.getElementById('error-box');
+    function showFatal(msg) {
+      errorBox.style.display = 'block';
+      errorBox.textContent = 'Error al iniciar NEO-VERIDIA:\n' + msg;
+    }
+    window.addEventListener('error', (e) => showFatal(e.message || e.error));
+
+    function loadScript(src) {
+      return new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = src;
+        s.onload = resolve;
+        s.onerror = () => reject(new Error('No se pudo cargar ' + src));
+        document.head.appendChild(s);
+      });
+    }
+
+    (async function boot() {
+      const cdns = [
+        'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js',
+        'https://unpkg.com/three@0.160.0/build/three.min.js'
+      ];
+      let loaded = false;
+      for (const url of cdns) {
+        try { await loadScript(url); if (window.THREE) { loaded = true; break; } } catch (_) {}
+      }
+      if (!loaded) {
+        showFatal('Sin conexión o bloqueo de CDN para Three.js.');
+        return;
+      }
+      initGame(window.THREE);
+    })();
+
+    function initGame(THREE) {
+      const frame = document.getElementById('game-frame');
+      const canvas = document.getElementById('canvas');
+      let renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      } catch (e) {
+        showFatal('WebGL no disponible en este navegador: ' + e.message);
+        return;
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+
+      const scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x060916);
+      scene.fog = new THREE.FogExp2(0x080d1f, 0.0042);
+
+      const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.2, 420);
+
+      // Audio sintetizado seguro
+      let audioCtx = null, sfxEnabled = true;
+      function playTone(freq, dur, type = 'sawtooth', vol = 0.06) {
+        if (!sfxEnabled) return;
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+          const o = audioCtx.createOscillator();
+          const g = audioCtx.createGain();
+          o.type = type; o.frequency.value = freq;
+          g.gain.setValueAtTime(vol, audioCtx.currentTime);
+          g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+          o.connect(g); g.connect(audioCtx.destination);
+          o.start(); o.stop(audioCtx.currentTime + dur);
+        } catch (_) {}
+      }
+
+      // Iluminación
+      scene.add(new THREE.AmbientLight(0x283866, 1.3));
+      const dirLight = new THREE.DirectionalLight(0x7ad7ff, 1.4);
+      dirLight.position.set(90, 140, 70);
+      scene.add(dirLight);
+
+      // Suelo de asfalto húmedo con cuadrícula
+      const roadTexCanvas = document.createElement('canvas');
+      roadTexCanvas.width = roadTexCanvas.height = 256;
+      const rctx = roadTexCanvas.getContext('2d');
+      rctx.fillStyle = '#111626';
+      rctx.fillRect(0, 0, 256, 256);
+      rctx.strokeStyle = 'rgba(0,243,255,0.16)';
+      rctx.lineWidth = 2;
+      for (let i = 0; i <= 256; i += 64) {
+        rctx.beginPath(); rctx.moveTo(i, 0); rctx.lineTo(i, 256); rctx.stroke();
+        rctx.beginPath(); rctx.moveTo(0, i); rctx.lineTo(256, i); rctx.stroke();
+      }
+      const groundTex = new THREE.CanvasTexture(roadTexCanvas);
+      groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping;
+      groundTex.repeat.set(34, 34);
+      const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(360, 360),
+        new THREE.MeshStandardMaterial({ map: groundTex, roughness: 0.35, metalness: 0.65 })
+      );
+      ground.rotation.x = -Math.PI / 2;
+      scene.add(ground);
+
+      // Edificios y colisiones
+      const colliders = [];
+      const neonColors = [0x00f3ff, 0xff2a85, 0xffb800, 0x00ff9d, 0x8b5cf6];
+      const blockSpacing = 56;
+      for (let gx = -140; gx <= 140; gx += blockSpacing) {
+        for (let gz = -140; gz <= 140; gz += blockSpacing) {
+          if (Math.abs(gx) < 20 && Math.abs(gz) < 20) continue;
+          const w = 22 + ((Math.abs(gx * 7 + gz) % 14));
+          const d = 22 + ((Math.abs(gz * 5 + gx) % 14));
+          const h = 34 + ((Math.abs(gx * 13 - gz * 3) % 72));
+          const color = neonColors[Math.abs(gx + gz) % neonColors.length];
+          const b = new THREE.Mesh(
+            new THREE.BoxGeometry(w, h, d),
+            new THREE.MeshStandardMaterial({ color: 0x0d1324, roughness: 0.5, metalness: 0.7 })
+          );
+          b.position.set(gx, h / 2, gz);
+          scene.add(b);
+
+          // Franja neón
+          const strip = new THREE.Mesh(
+            new THREE.BoxGeometry(w + 0.4, 1.4, d + 0.4),
+            new THREE.MeshBasicMaterial({ color })
+          );
+          strip.position.set(gx, h * 0.78, gz);
+          scene.add(strip);
+
+          colliders.push({ minX: gx - w / 2, maxX: gx + w / 2, minZ: gz - d / 2, maxZ: gz + d / 2 });
+        }
+      }
+
+      // 3 Tiendas transitables
+      const shops = [
+        { name: 'CYBER-ARMS', x: 28, z: 0, color: 0x00f3ff },
+        { name: 'RAMEN-NEON', x: -28, z: 28, color: 0xff2a85 },
+        { name: 'KLINIK-SYNTH', x: -28, z: -28, color: 0x00ff9d }
+      ];
+      shops.forEach((s) => {
+        const arch = new THREE.Mesh(
+          new THREE.BoxGeometry(11, 6, 9),
+          new THREE.MeshStandardMaterial({ color: 0x162038, emissive: s.color, emissiveIntensity: 0.22 })
+        );
+        arch.position.set(s.x, 3, s.z);
+        scene.add(arch);
+        const beacon = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.4, 0.4, 28, 8),
+          new THREE.MeshBasicMaterial({ color: s.color, transparent: true, opacity: 0.35 })
+        );
+        beacon.position.set(s.x, 14, s.z);
+        scene.add(beacon);
+      });
+
+      // Jugador detallado (hombreras + bufanda neón + arma)
+      const player = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.8, 0.7), new THREE.MeshStandardMaterial({ color: 0x1b263b, metalness: 0.7 }));
+      body.position.y = 1.2;
+      player.add(body);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.65, 0.65), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+      head.position.y = 2.45;
+      player.add(head);
+      const scarf = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.22, 0.85), new THREE.MeshBasicMaterial({ color: 0xff2a85 }));
+      scarf.position.y = 2.02;
+      player.add(scarf);
+      const gunMesh = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 1.15), new THREE.MeshBasicMaterial({ color: 0x00f3ff }));
+      gunMesh.position.set(0.68, 1.45, 0.6);
+      player.add(gunMesh);
+      scene.add(player);
+
+      // Estado del juego
+      const state = {
+        started: false, shopOpen: false,
+        hp: 100, shield: 100, credits: 250,
+        yaw: 0, pitch: 0.25, velY: 0, grounded: true, jumpsLeft: 2,
+        weapon: 0, fireCooldown: 0, ads: false, sprint: false, firing: false,
+        inCar: null, timeScale: 1, slowTimer: 0,
+        implants: { sandevistan: true, cyberdeck: true, doubleJump: true, shieldRegen: true }
+      };
+
+      const WEAPONS = [
+        { name: 'PLASMA', rate: 0.22, dmg: 28, pellets: 1, spread: 0.015, color: 0x00f3ff },
+        { name: 'ESCOPETA', rate: 0.68, dmg: 18, pellets: 7, spread: 0.14, color: 0xffb800 },
+        { name: 'PULSOS', rate: 0.11, dmg: 16, pellets: 1, spread: 0.025, color: 0xff2a85 }
+      ];
+
+      // Autos conducibles
+      const cars = [];
+      for (let i = 0; i < 16; i++) {
+        const g = new THREE.Group();
+        const col = neonColors[i % neonColors.length];
+        const hull = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.1, 5.2), new THREE.MeshStandardMaterial({ color: 0x161d31, metalness: 0.85, roughness: 0.25 }));
+        hull.position.y = 0.8;
+        g.add(hull);
+        const spoiler = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.18, 0.7), new THREE.MeshBasicMaterial({ color: col }));
+        spoiler.position.set(0, 1.55, -2.2);
+        g.add(spoiler);
+        const lane = (i % 2 === 0 ? 14 : -14) + ((i % 4) - 1.5) * 4;
+        g.position.set(lane, 0, -140 + i * 20);
+        g.userData = { axis: i % 4 < 2 ? 'z' : 'x', dir: i % 2 === 0 ? 1 : -1, speed: 18 + (i % 5) * 3 };
+        scene.add(g);
+        cars.push(g);
+      }
+
+      // NPCs (incluidos armados que se defienden)
+      const npcs = [];
+      for (let i = 0; i < 24; i++) {
+        const g = new THREE.Group();
+        const armed = i % 3 === 0;
+        const m = new THREE.Mesh(
+          new THREE.CapsuleGeometry(0.45, 1.1, 4, 8),
+          new THREE.MeshStandardMaterial({ color: armed ? 0xff2a85 : 0x64748b })
+        );
+        m.position.y = 1.05;
+        g.add(m);
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(0.65, 0.82, 18),
+          new THREE.MeshBasicMaterial({ color: 0x00f3ff, side: THREE.DoubleSide, visible: false })
+        );
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.y = 0.08;
+        g.add(ring);
+        g.position.set(((i * 37) % 220) - 110, 0, ((i * 53) % 220) - 110);
+        g.userData = { hp: 80, armed, hacked: 0, alert: 0, shootCd: 1.5, dir: Math.random() * Math.PI * 2, ring };
+        scene.add(g);
+        npcs.push(g);
+      }
+
+      // Proyectiles
+      const projectiles = [];
+      function spawnShot(origin, dir, dmg, color, enemy = false) {
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), new THREE.MeshBasicMaterial({ color }));
+        mesh.position.copy(origin);
+        scene.add(mesh);
+        projectiles.push({ mesh, vel: dir.clone().normalize().multiplyScalar(enemy ? 48 : 95), dmg, enemy, life: 1.4 });
+      }
+
+      // Entradas teclado, ratón y táctiles
+      const keys = {};
+      window.addEventListener('keydown', (e) => {
+        keys[e.code] = true;
+        if (e.code === 'Digit1') setWeapon(0);
+        if (e.code === 'Digit2') setWeapon(1);
+        if (e.code === 'Digit3') setWeapon(2);
+        if (e.code === 'KeyF') toggleAds();
+        if (e.code === 'KeyE') interact();
+        if (e.code === 'Space' && state.started && !state.shopOpen) jump();
+        if (e.code === 'Escape' && state.shopOpen) closeShop();
+      });
+      window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+      function setWeapon(idx) {
+        state.weapon = idx;
+        document.querySelectorAll('.w-slot').forEach((el, i) => el.classList.toggle('active', i === idx));
+        gunMesh.material.color.setHex(WEAPONS[idx].color);
+      }
+      document.querySelectorAll('.w-slot').forEach((el) => el.addEventListener('click', () => setWeapon(+el.dataset.w)));
+
+      let draggingCam = false, lastX = 0, lastY = 0;
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.button === 2) { toggleAds(); return; }
+        draggingCam = true; lastX = e.clientX; lastY = e.clientY;
+        if (e.button === 0 && state.started && !state.shopOpen && !e.target.closest('#joy-zone')) state.firing = true;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!draggingCam || state.shopOpen) return;
+        const dx = e.clientX - lastX, dy = e.clientY - lastY;
+        lastX = e.clientX; lastY = e.clientY;
+        state.yaw -= dx * 0.0055;
+        state.pitch = Math.max(-0.25, Math.min(0.85, state.pitch + dy * 0.0045));
+      });
+      window.addEventListener('pointerup', () => { draggingCam = false; state.firing = false; });
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+      // Joystick táctil
+      const joyZone = document.getElementById('joy-zone');
+      const joyKnob = document.getElementById('joy-knob');
+      const joyVec = { x: 0, y: 0 };
+      let joyId = null;
+      joyZone.addEventListener('pointerdown', (e) => { joyId = e.pointerId; updateJoy(e); });
+      window.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) updateJoy(e); });
+      window.addEventListener('pointerup', (e) => {
+        if (e.pointerId === joyId) { joyId = null; joyVec.x = joyVec.y = 0; joyKnob.style.transform = 'translate(0,0)'; }
+      });
+      function updateJoy(e) {
+        const rect = joyZone.getBoundingClientRect();
+        const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+        let dx = e.clientX - cx, dy = e.clientY - cy;
+        const max = rect.width * 0.42;
+        const dist = Math.hypot(dx, dy);
+        if (dist > max) { dx = (dx / dist) * max; dy = (dy / dist) * max; }
+        joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+        joyVec.x = dx / max; joyVec.y = dy / max;
+      }
+
+      // Botones táctiles y HUD
+      function toggleAds() {
+        state.ads = !state.ads;
+        document.getElementById('crosshair').classList.toggle('ads', state.ads);
+        document.getElementById('t-ads').classList.toggle('active', state.ads);
+      }
+      function jump() {
+        if (state.inCar) return;
+        if (state.grounded || (state.implants.doubleJump && state.jumpsLeft > 0)) {
+          state.velY = 12; state.grounded = false; state.jumpsLeft--;
+          playTone(340, 0.12, 'triangle', 0.05);
+        }
+      }
+      function triggerSandevistan() {
+        if (!state.implants.sandevistan) return;
+        state.slowTimer = 5.5;
+        toast('SANDEVISTAN ACTIVADO — TIEMPO LENTO');
+        playTone(180, 0.35, 'sine', 0.08);
+      }
+      function triggerCyberdeck() {
+        if (!state.implants.cyberdeck) return;
+        let count = 0;
+        npcs.forEach((n) => {
+          if (n.position.distanceTo(player.position) < 26) {
+            n.userData.hacked = 5.0; n.userData.ring.visible = true; count++;
+          }
+        });
+        toast(`CYBERDECK EMP — ${count} NPCs INMOVILIZADOS`);
+        playTone(520, 0.25, 'square', 0.06);
+      }
+
+      document.getElementById('t-ads').onclick = toggleAds;
+      document.getElementById('t-jump').onclick = jump;
+      document.getElementById('t-slow').onclick = triggerSandevistan;
+      document.getElementById('t-hack').onclick = triggerCyberdeck;
+      document.getElementById('t-use').onclick = interact;
+      document.getElementById('t-sprint').onclick = () => {
+        state.sprint = !state.sprint;
+        document.getElementById('t-sprint').classList.toggle('active', state.sprint);
+      };
+      const tFire = document.getElementById('t-fire');
+      tFire.onpointerdown = () => { state.firing = true; };
+      tFire.onpointerup = tFire.onpointerleave = () => { state.firing = false; };
+
+      document.getElementById('btn-start').onclick = () => {
+        state.started = true;
+        document.getElementById('start-overlay').classList.add('hidden');
+        playTone(440, 0.2, 'triangle', 0.06);
+      };
+      document.getElementById('btn-sfx').onclick = (e) => {
+        sfxEnabled = !sfxEnabled;
+        e.target.textContent = 'SFX: ' + (sfxEnabled ? 'ON' : 'OFF');
+      };
+      document.getElementById('btn-fs').onclick = () => {
+        if (!document.fullscreenElement) frame.requestFullscreen?.().catch(() => {});
+        else document.exitFullscreen?.().catch(() => {});
+      };
+
+      function toast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg; el.style.display = 'block';
+        clearTimeout(toast._t);
+        toast._t = setTimeout(() => { el.style.display = 'none'; }, 1800);
+      }
+
+      // Tiendas y autos
+      function interact() {
+        if (state.shopOpen) { closeShop(); return; }
+        if (state.inCar) {
+          player.position.copy(state.inCar.position).add(new THREE.Vector3(3.2, 0, 0));
+          state.inCar = null;
+          toast('Bajaste del vehículo');
+          return;
+        }
+        for (const s of shops) {
+          if (Math.hypot(player.position.x - s.x, player.position.z - s.z) < 9.5) {
+            openShop(s.name); return;
+          }
+        }
+        for (const c of cars) {
+          if (c.position.distanceTo(player.position) < 6.5) {
+            state.inCar = c;
+            toast('Conduciendo vehículo — [E] para bajar');
+            return;
+          }
+        }
+      }
+
+      const SHOP_ITEMS = [
+        { id: 'heal', name: 'Med-Kit Synth', cost: 60, desc: 'Restaura 50 de salud' },
+        { id: 'shield', name: 'Carga Escudo', cost: 70, desc: 'Recarga 60 de escudo' },
+        { id: 'slow', name: 'Sandevistan+', cost: 140, desc: 'Extiende tiempo lento' },
+        { id: 'deck', name: 'Cyberdeck v2', cost: 140, desc: 'Pulso EMP más largo' }
+      ];
+      function openShop(name) {
+        state.shopOpen = true; state.firing = false;
+        document.getElementById('shop-title').textContent = name;
+        const grid = document.getElementById('shop-items');
+        grid.innerHTML = '';
+        SHOP_ITEMS.forEach((it) => {
+          const card = document.createElement('div');
+          card.className = 'item-card';
+          card.innerHTML = `<strong>${it.name}</strong><span style="font-size:12px;opacity:.8">${it.desc}</span><button class="chip-btn">Comprar (₡ ${it.cost})</button>`;
+          card.querySelector('button').onclick = () => {
+            if (state.credits < it.cost) { toast('Créditos insuficientes'); return; }
+            state.credits -= it.cost;
+            if (it.id === 'heal') state.hp = Math.min(100, state.hp + 50);
+            if (it.id === 'shield') state.shield = Math.min(100, state.shield + 60);
+            if (it.id === 'slow') { state.implants.sandevistan = true; triggerSandevistan(); }
+            if (it.id === 'deck') { state.implants.cyberdeck = true; triggerCyberdeck(); }
+            toast('Mejora instalada');
+          };
+          grid.appendChild(card);
+        });
+        document.getElementById('shop-overlay').classList.remove('hidden');
+      }
+      function closeShop() {
+        state.shopOpen = false;
+        document.getElementById('shop-overlay').classList.add('hidden');
+      }
+      document.getElementById('btn-close-shop').onclick = closeShop;
+
+      function resize() {
+        const w = frame.clientWidth || window.innerWidth;
+        const h = frame.clientHeight || window.innerHeight;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // Radar
+      const radarCtx = document.getElementById('radar').getContext('2d');
+      function drawRadar() {
+        radarCtx.clearRect(0, 0, 126, 126);
+        radarCtx.save(); radarCtx.translate(63, 63);
+        const scale = 0.34;
+        shops.forEach((s) => {
+          radarCtx.fillStyle = '#00ff9d';
+          radarCtx.fillRect((s.x - player.position.x) * scale - 3, (s.z - player.position.z) * scale - 3, 6, 6);
+        });
+        npcs.forEach((n) => {
+          radarCtx.fillStyle = n.userData.armed ? '#ff2a85' : '#00f3ff';
+          radarCtx.fillRect((n.position.x - player.position.x) * scale - 2, (n.position.z - player.position.z) * scale - 2, 4, 4);
+        });
+        radarCtx.fillStyle = '#ffb800';
+        radarCtx.beginPath(); radarCtx.arc(0, 0, 3.5, 0, Math.PI * 2); radarCtx.fill();
+        radarCtx.restore();
+      }
+
+      let lastTime = performance.now();
+      function loop(now) {
+        requestAnimationFrame(loop);
+        const rawDt = Math.min(0.05, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (state.slowTimer > 0) { state.slowTimer -= rawDt; state.timeScale = 0.35; }
+        else state.timeScale = 1.0;
+        const worldDt = rawDt * state.timeScale;
+
+        if (state.started && !state.shopOpen) {
+          const moveX = (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) + joyVec.x;
+          const moveZ = (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0) - (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) + joyVec.y;
+
+          if (state.inCar) {
+            state.inCar.rotation.y -= moveX * 1.9 * rawDt;
+            const fwd = new THREE.Vector3(Math.sin(state.inCar.rotation.y), 0, Math.cos(state.inCar.rotation.y));
+            state.inCar.position.addScaledVector(fwd, -moveZ * 34 * rawDt);
+            player.position.copy(state.inCar.position);
+          } else {
+            const speed = (keys['ShiftLeft'] || state.sprint ? 17 : 10) * (state.ads ? 0.65 : 1);
+            const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
+            const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
+            const dir = new THREE.Vector3().addScaledVector(forward, -moveZ).addScaledVector(right, moveX);
+            if (dir.lengthSq() > 0.001) {
+              dir.normalize();
+              const nextPos = player.position.clone().addScaledVector(dir, speed * rawDt);
+              const blocked = colliders.some((c) => nextPos.x > c.minX - 0.8 && nextPos.x < c.maxX + 0.8 && nextPos.z > c.minZ - 0.8 && nextPos.z < c.maxZ + 0.8);
+              if (!blocked) player.position.copy(nextPos);
+              player.rotation.y = Math.atan2(dir.x, dir.z);
+            }
+            state.velY -= 26 * rawDt;
+            player.position.y += state.velY * rawDt;
+            if (player.position.y <= 0) { player.position.y = 0; state.velY = 0; state.grounded = true; state.jumpsLeft = 2; }
+          }
+
+          // Disparo
+          state.fireCooldown -= rawDt;
+          const w = WEAPONS[state.weapon];
+          if ((state.firing || keys['KeyJ']) && state.fireCooldown <= 0) {
+            state.fireCooldown = w.rate;
+            const aimDir = new THREE.Vector3();
+            camera.getWorldDirection(aimDir);
+            const origin = player.position.clone().add(new THREE.Vector3(0, 1.6, 0));
+            for (let p = 0; p < w.pellets; p++) {
+              const s = aimDir.clone().add(new THREE.Vector3((Math.random() - 0.5) * w.spread, (Math.random() - 0.5) * w.spread, (Math.random() - 0.5) * w.spread));
+              spawnShot(origin, s, w.dmg, w.color, false);
+            }
+            playTone(state.weapon === 1 ? 120 : 620, 0.09, 'sawtooth', 0.05);
+          }
+        }
+
+        // Autos
+        cars.forEach((c) => {
+          const d = c.userData;
+          if (c === state.inCar) return;
+          if (d.axis === 'z') { c.position.z += d.dir * d.speed * worldDt; if (Math.abs(c.position.z) > 175) d.dir *= -1; }
+          else { c.position.x += d.dir * d.speed * worldDt; if (Math.abs(c.position.x) > 175) d.dir *= -1; }
+        });
+
+        // NPCs
+        npcs.forEach((n) => {
+          const u = n.userData;
+          if (u.hacked > 0) { u.hacked -= rawDt; if (u.hacked <= 0) u.ring.visible = false; return; }
+          n.position.x += Math.sin(u.dir) * 3.5 * worldDt;
+          n.position.z += Math.cos(u.dir) * 3.5 * worldDt;
+          if (Math.abs(n.position.x) > 165 || Math.abs(n.position.z) > 165) u.dir += Math.PI;
+          if (u.armed && u.alert > 0 && state.started) {
+            u.shootCd -= worldDt;
+            if (u.shootCd <= 0) {
+              u.shootCd = 1.6;
+              const toPlayer = player.position.clone().add(new THREE.Vector3(0, 1.3, 0)).sub(n.position.clone().add(new THREE.Vector3(0, 1.3, 0)));
+              if (toPlayer.length() < 65) spawnShot(n.position.clone().add(new THREE.Vector3(0, 1.3, 0)), toPlayer, 10, 0xff2a85, true);
+            }
+          }
+        });
+
+        // Proyectiles
+        for (let i = projectiles.length - 1; i >= 0; i--) {
+          const pr = projectiles[i];
+          pr.mesh.position.addScaledVector(pr.vel, pr.enemy ? worldDt : rawDt);
+          pr.life -= rawDt;
+          let hit = false;
+          if (!pr.enemy) {
+            for (const n of npcs) {
+              if (pr.mesh.position.distanceTo(n.position.clone().add(new THREE.Vector3(0, 1.2, 0))) < 1.35) {
+                n.userData.hp -= pr.dmg; n.userData.alert = 10; hit = true;
+                document.getElementById('hitmarker').style.opacity = '1';
+                setTimeout(() => { document.getElementById('hitmarker').style.opacity = '0'; }, 110);
+                if (n.userData.hp <= 0) {
+                  n.userData.hp = 80; n.userData.alert = 0;
+                  n.position.set((Math.random() - 0.5) * 240, 0, (Math.random() - 0.5) * 240);
+                  state.credits += 45; toast('+₡ 45 neutralización');
+                }
+                break;
+              }
+            }
+          } else if (!state.inCar && pr.mesh.position.distanceTo(player.position.clone().add(new THREE.Vector3(0, 1.3, 0))) < 1.2) {
+            hit = true;
+            if (state.shield > 0) state.shield = Math.max(0, state.shield - pr.dmg);
+            else state.hp = Math.max(0, state.hp - pr.dmg);
+          }
+          if (hit || pr.life <= 0) { scene.remove(pr.mesh); projectiles.splice(i, 1); }
+        }
+
+        // Regeneración de escudo
+        if (state.implants.shieldRegen && state.shield < 100) state.shield = Math.min(100, state.shield + rawDt * 3.5);
+
+        // Cámara en tercera persona (con ADS)
+        const dist = state.inCar ? 11 : (state.ads ? 3.2 : 7.8);
+        const targetFov = state.ads ? 42 : (state.inCar ? 72 : 62);
+        camera.fov += (targetFov - camera.fov) * 0.15;
+        camera.updateProjectionMatrix();
+
+        const camOffset = new THREE.Vector3(
+          Math.sin(state.yaw) * Math.cos(state.pitch) * dist,
+          Math.sin(state.pitch) * dist + 2.2,
+          Math.cos(state.yaw) * Math.cos(state.pitch) * dist
+        );
+        const shoulder = state.ads ? new THREE.Vector3(Math.cos(state.yaw) * 0.9, 0, -Math.sin(state.yaw) * 0.9) : new THREE.Vector3();
+        camera.position.lerp(player.position.clone().add(camOffset).add(shoulder), 0.18);
+        camera.lookAt(player.position.clone().add(new THREE.Vector3(0, 1.7, 0)).add(shoulder));
+
+        // Prompt contextual
+        const prompt = document.getElementById('prompt');
+        let nearText = '';
+        if (state.inCar) nearText = '[E] Bajar del auto';
+        else if (shops.some((s) => Math.hypot(player.position.x - s.x, player.position.z - s.z) < 9.5)) nearText = '[E] Entrar a la tienda';
+        else if (cars.some((c) => c.position.distanceTo(player.position) < 6.5)) nearText = '[E] Conducir auto';
+        prompt.style.display = nearText ? 'block' : 'none';
+        prompt.textContent = nearText;
+
+        // HUD
+        document.getElementById('hp-txt').textContent = Math.round(state.hp);
+        document.getElementById('sh-txt').textContent = Math.round(state.shield);
+        document.getElementById('hp-bar').style.width = state.hp + '%';
+        document.getElementById('sh-bar').style.width = state.shield + '%';
+        document.getElementById('credits').textContent = state.credits;
+        document.getElementById('time-scale').textContent = state.timeScale.toFixed(1) + 'x';
+        document.getElementById('t-slow').classList.toggle('active', state.slowTimer > 0);
+
+        drawRadar();
+        renderer.render(scene, camera);
+      }
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
