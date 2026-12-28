@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>NEO-VERIDIA 5.26 — Visual Upgrade</title>
-  <!-- Visual upgrade: smoother humanoid meshes, detailed vehicle trim/rims, higher-resolution sky dome. -->
+  <title>NEO-VERIDIA 5.27 — Deep Visual Upgrade</title>
+  <!-- Deep visual upgrade: architectural facade geometry, rounded humanoids, corrected vehicle mirrors and layered details. -->
   <style>
     :root {
       --cyan: #00f3ff;
@@ -626,6 +626,7 @@
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.24;
       renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
       const scene = new THREE.Scene();
@@ -1287,17 +1288,17 @@
 
       function createClerkMesh(colorHex) {
         const g = new THREE.Group();
-        const apron = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.78, 0.54), new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: colorHex, emissiveIntensity: 0.35 }));
+        const apron = new THREE.Mesh(new THREE.CapsuleGeometry(0.34, 0.38, 4, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a, emissive: colorHex, emissiveIntensity: 0.35 }));
         apron.position.y = 1.05; g.add(apron);
-        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.76, 0.48), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 }));
+        const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.40, 4, 10), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.55 }));
         torso.position.y = 1.62; g.add(torso);
         const collar = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.14, 0.52), new THREE.MeshBasicMaterial({ color: colorHex }));
         collar.position.y = 1.98; g.add(collar);
-        const head = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.25, 0.52, 8), new THREE.MeshStandardMaterial({ color: 0xfdba74 }));
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 18, 14), new THREE.MeshStandardMaterial({ color: 0xfdba74 }));
         head.position.y = 2.28; g.add(head);
         const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.31, 0.33, 0.16, 8), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
         cap.position.set(0, 2.52, 0.04); g.add(cap);
-        const armL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.68, 0.22), new THREE.MeshStandardMaterial({ color: 0xfdba74 }));
+        const armL = new THREE.Mesh(new THREE.CapsuleGeometry(0.105, 0.48, 4, 10), new THREE.MeshStandardMaterial({ color: 0xfdba74 }));
         armL.position.set(-0.56, 1.56, 0.24); g.add(armL);
         const armR = armL.clone(); armR.position.x = 0.56; g.add(armR);
         return { g, armL, armR };
@@ -1426,6 +1427,54 @@
             addBoxCollider(gx, gz, bw, bd);
             roofAnchors.push(new THREE.Vector3(gx, 0.35 + totalH + 2, gz));
           }
+          // ARCHITECTURAL DETAIL PASS: layered facades, inset windows, ledges and rooftop silhouettes.
+          // Deterministic variation prevents the city blocks from looking like repeated plain boxes.
+          const detailSeed = Math.abs(gx * 19 + gz * 31);
+          const detailColor = neon[detailSeed % neon.length];
+          const metalTrim = new THREE.MeshStandardMaterial({ color: 0x263449, metalness: 0.78, roughness: 0.32 });
+          const windowGlow = new THREE.MeshStandardMaterial({ color: 0x102b42, emissive: detailColor, emissiveIntensity: 0.34, metalness: 0.35, roughness: 0.22 });
+          const facadeFront = gz + bd / 2 + 0.42;
+          const facadeHeight = convCfg ? 8.6 : (shopCfg ? 23 : (detailSeed % 3 === 0 ? 58 : 42));
+          const floors = Math.max(2, Math.floor(facadeHeight / (convCfg || shopCfg ? 3.2 : 5.2)));
+          const columns = 4 + (detailSeed % 3);
+          for (let row = 0; row < floors; row++) {
+            const y = 2.0 + row * (facadeHeight / floors);
+            const ledge = new THREE.Mesh(new THREE.BoxGeometry(bw + 0.9, 0.16, 0.55), metalTrim);
+            ledge.position.set(gx, y, facadeFront); scene.add(ledge);
+            for (let c = 0; c < columns; c++) {
+              const x = gx - bw * 0.40 + c * (bw * 0.80 / Math.max(1, columns - 1));
+              const ww = convCfg || shopCfg ? 2.8 : 3.1;
+              const wh = convCfg || shopCfg ? 1.6 : 2.7;
+              const win = new THREE.Mesh(new THREE.BoxGeometry(ww, wh, 0.16), windowGlow);
+              win.position.set(x, y + 0.85, facadeFront + 0.04); scene.add(win);
+              const frame = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.22, wh + 0.22, 0.12), metalTrim);
+              frame.position.set(x, y + 0.85, facadeFront - 0.035); scene.add(frame);
+              const inset = new THREE.Mesh(new THREE.BoxGeometry(ww - 0.22, wh - 0.22, 0.08), windowGlow);
+              inset.position.set(x, y + 0.85, facadeFront + 0.12); scene.add(inset);
+              if ((detailSeed + row + c) % 4 === 0) {
+                const balcony = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.7, 0.12, 0.72), metalTrim);
+                balcony.position.set(x, y + 0.05, facadeFront + 0.42); scene.add(balcony);
+                const rail = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.7, 0.48, 0.07), new THREE.MeshStandardMaterial({ color: 0x718096, metalness: 0.8, roughness: 0.25, transparent: true, opacity: 0.82 }));
+                rail.position.set(x, y + 0.32, facadeFront + 0.74); scene.add(rail);
+              }
+            }
+          }
+          // Vertical fins and corner columns add actual depth to otherwise flat walls.
+          for (const sideX of [-1, 1]) {
+            const fin = new THREE.Mesh(new THREE.BoxGeometry(0.42, facadeHeight, 0.62), metalTrim);
+            fin.position.set(gx + sideX * (bw / 2 - 0.55), facadeHeight / 2 + 0.35, facadeFront - 0.02); scene.add(fin);
+            const neonFin = new THREE.Mesh(new THREE.BoxGeometry(0.09, facadeHeight * 0.82, 0.12), new THREE.MeshBasicMaterial({ color: detailColor }));
+            neonFin.position.set(gx + sideX * (bw / 2 - 0.55), facadeHeight / 2 + 0.35, facadeFront + 0.34); scene.add(neonFin);
+          }
+          // Rooftop HVAC, vents and antenna clusters make rooflines less uniform.
+          for (let unit = 0; unit < 2 + (detailSeed % 3); unit++) {
+            const ux = gx - 12 + unit * 8;
+            const hvac = new THREE.Mesh(new THREE.BoxGeometry(4.2, 1.35, 3.2), metalTrim);
+            hvac.position.set(ux, facadeHeight + 1.15, gz - 8 + (unit % 2) * 9); scene.add(hvac);
+            const ventTop = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.72, 0.18, 12), darkMetal);
+            ventTop.position.set(ux, facadeHeight + 1.92, gz - 8 + (unit % 2) * 9); scene.add(ventTop);
+          }
+
           const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.2, 7.8, 6), pilMat); pole.position.set(gx + bw / 2 + 1.8, 3.9, gz + bd / 2 + 1.8); scene.add(pole);
           const lCol = convCfg ? convCfg.color : (shopCfg ? shopCfg.color : neon[Math.abs(gx + gz) % neon.length]);
           const lamp = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.35, 0.65), new THREE.MeshBasicMaterial({ color: lCol })); lamp.position.set(gx + bw / 2 + 1.2, 7.8, gz + bd / 2 + 1.8); scene.add(lamp);
@@ -1445,18 +1494,18 @@
       }
 
       const player = new THREE.Group();
-      const pThighL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.52, 0.32), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 })); pThighL.position.set(-0.24, 0.68, 0); pThighL.castShadow = true; player.add(pThighL);
+      const pThighL = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.26, 4, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 })); pThighL.position.set(-0.24, 0.68, 0); pThighL.castShadow = true; player.add(pThighL);
       const pThighR = pThighL.clone(); pThighR.position.x = 0.24; player.add(pThighR);
-      const pLegL = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.48, 0.28), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 })); pLegL.position.set(-0.24, 0.24, 0); pLegL.castShadow = true; player.add(pLegL);
+      const pLegL = new THREE.Mesh(new THREE.CapsuleGeometry(0.135, 0.25, 4, 10), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 })); pLegL.position.set(-0.24, 0.24, 0); pLegL.castShadow = true; player.add(pLegL);
       const pLegR = pLegL.clone(); pLegR.position.x = 0.24; player.add(pLegR);
-      const pPelvis = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 0.46), new THREE.MeshStandardMaterial({ color: 0x0f172a })); pPelvis.position.y = 0.96; player.add(pPelvis);
-      const pTorso = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.96, 0.54), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.3 })); pTorso.position.y = 1.48; pTorso.castShadow = true; player.add(pTorso);
-      const pShoulderL = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.42), new THREE.MeshStandardMaterial({ color: 0x00f3ff, emissive: 0x00f3ff, emissiveIntensity: 0.25 })); pShoulderL.position.set(-0.62, 1.84, 0); player.add(pShoulderL);
+      const pPelvis = new THREE.Mesh(new THREE.SphereGeometry(0.42, 16, 12), new THREE.MeshStandardMaterial({ color: 0x0f172a })); pPelvis.position.y = 0.96; player.add(pPelvis);
+      const pTorso = new THREE.Mesh(new THREE.CapsuleGeometry(0.39, 0.48, 5, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.3 })); pTorso.position.y = 1.48; pTorso.castShadow = true; player.add(pTorso);
+      const pShoulderL = new THREE.Mesh(new THREE.SphereGeometry(0.23, 12, 10), new THREE.MeshStandardMaterial({ color: 0x00f3ff, emissive: 0x00f3ff, emissiveIntensity: 0.25 })); pShoulderL.position.set(-0.62, 1.84, 0); player.add(pShoulderL);
       const pShoulderR = pShoulderL.clone(); pShoulderR.position.x = 0.62; player.add(pShoulderR);
-      const pArmL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.76, 0.24), new THREE.MeshStandardMaterial({ color: 0x334155 })); pArmL.position.set(-0.64, 1.42, 0.14); player.add(pArmL);
+      const pArmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.52, 4, 10), new THREE.MeshStandardMaterial({ color: 0x334155 })); pArmL.position.set(-0.64, 1.42, 0.14); player.add(pArmL);
       const pScarf = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.22, 0.66), new THREE.MeshBasicMaterial({ color: 0xff2a85 })); pScarf.position.y = 1.98; player.add(pScarf);
-      const pHead = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.54, 8), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 })); pHead.position.y = 2.38; player.add(pHead);
-      const pHair = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.24, 0.62), new THREE.MeshStandardMaterial({ color: 0x0f172a })); pHair.position.set(0, 2.66, -0.05); player.add(pHair);
+      const pHead = new THREE.Mesh(new THREE.SphereGeometry(0.29, 20, 16), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 })); pHead.position.y = 2.38; player.add(pHead);
+      const pHair = new THREE.Mesh(new THREE.SphereGeometry(0.31, 16, 10), new THREE.MeshStandardMaterial({ color: 0x0f172a })); pHair.position.set(0, 2.66, -0.05); player.add(pHair);
       const pVisor = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.15, 0.18), new THREE.MeshBasicMaterial({ color: 0x00f3ff })); pVisor.position.set(0, 2.41, 0.24); player.add(pVisor);
       const pGun = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.22, 1.15), new THREE.MeshBasicMaterial({ color: 0x00f3ff })); pGun.position.set(0.64, 1.45, 0.56); player.add(pGun);
       scene.add(player);
@@ -1652,10 +1701,18 @@
           const handle = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.055, 0.28), chromeMat);
           handle.position.set(side * 1.19, 1.12, 0.22); g.add(handle);
           // Wing mirrors with short support stems.
-          const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.26, 8), darkMetal);
-          mirrorStem.position.set(side * 1.22, 1.35, 1.02); mirrorStem.rotation.z = side * -0.45; g.add(mirrorStem);
-          const mirror = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), bodyMat);
-          mirror.scale.set(0.72, 0.72, 1.25); mirror.position.set(side * 1.30, 1.46, 1.02); g.add(mirror);
+          // Mirrors sit at the front side corners of each cabin, not outside the body.
+          const cabinFrontX = type === 'sport' ? 0.72 : (type === 'van' ? 1.48 : 0.58);
+          const cabinSideZ = type === 'van' ? 1.16 : (type === 'sport' ? 0.98 : 0.99);
+          const mirrorBase = new THREE.Vector3(cabinFrontX, type === 'sport' ? 1.17 : 1.43, side * (cabinSideZ - 0.08));
+          const mirrorTip = new THREE.Vector3(cabinFrontX + 0.04, mirrorBase.y + 0.13, side * (cabinSideZ + 0.04));
+          const mirrorStem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, mirrorBase.distanceTo(mirrorTip), 8), darkMetal);
+          mirrorStem.position.copy(mirrorBase).add(mirrorTip).multiplyScalar(0.5);
+          mirrorStem.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), mirrorTip.clone().sub(mirrorBase).normalize()); g.add(mirrorStem);
+          const mirror = new THREE.Mesh(new THREE.SphereGeometry(0.125, 16, 12), bodyMat);
+          mirror.scale.set(1.35, 0.72, 0.78); mirror.position.copy(mirrorTip); g.add(mirror);
+          const mirrorGlass = new THREE.Mesh(new THREE.SphereGeometry(0.087, 12, 8), glassMat);
+          mirrorGlass.scale.set(1.3, 0.72, 0.78); mirrorGlass.position.set(mirrorTip.x + 0.025, mirrorTip.y + 0.005, mirrorTip.z + side * 0.025); g.add(mirrorGlass);
           // Fender lips and side vents.
           const fender = new THREE.Mesh(new THREE.TorusGeometry(0.48, 0.045, 6, 18, Math.PI), darkMetal);
           fender.rotation.z = Math.PI; fender.position.set(side * 1.14, 0.43, 1.48); g.add(fender);
